@@ -1,4 +1,7 @@
-use std::{sync::Arc, time::{Duration, Instant}};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
@@ -15,7 +18,12 @@ pub struct AppState {
 impl AppState {
     pub fn new(db: PgPool, config: Config) -> Self {
         let limiter = RateLimiter::new(config.auth_rate_limit, Duration::from_secs(60));
-        Self { db, config: Arc::new(config), started_at: Instant::now(), auth_limiter: Arc::new(limiter) }
+        Self {
+            db,
+            config: Arc::new(config),
+            started_at: Instant::now(),
+            auth_limiter: Arc::new(limiter),
+        }
     }
 }
 

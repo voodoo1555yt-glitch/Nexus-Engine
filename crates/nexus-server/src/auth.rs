@@ -38,8 +38,11 @@ pub async fn hash_password(password: String) -> Result<String, ApiError> {
 /// Verify a password against a stored PHC hash in constant time.
 pub async fn verify_password(password: String, hash: String) -> Result<bool, ApiError> {
     tokio::task::spawn_blocking(move || {
-        let parsed = PasswordHash::new(&hash).map_err(|e| ApiError::Internal(format!("bad hash: {e}")))?;
-        Ok(Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
+        let parsed =
+            PasswordHash::new(&hash).map_err(|e| ApiError::Internal(format!("bad hash: {e}")))?;
+        Ok(Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok())
     })
     .await
     .map_err(|e| ApiError::Internal(e.to_string()))?
@@ -105,7 +108,10 @@ impl AuthUser {
 impl FromRequestParts<AppState> for AuthUser {
     type Rejection = ApiError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
         let header = parts
             .headers
             .get(http::header::AUTHORIZATION)
@@ -126,7 +132,12 @@ impl FromRequestParts<AppState> for AuthUser {
         .fetch_optional(&state.db)
         .await?;
         let (id, email, role, session_id) = row.ok_or(ApiError::Unauthorized)?;
-        Ok(AuthUser { id, email, role: Role::parse(&role), session_id })
+        Ok(AuthUser {
+            id,
+            email,
+            role: Role::parse(&role),
+            session_id,
+        })
     }
 }
 
@@ -140,7 +151,11 @@ pub struct RateLimiter {
 
 impl RateLimiter {
     pub fn new(limit: u32, window: Duration) -> Self {
-        Self { limit, window, hits: Mutex::new(HashMap::new()) }
+        Self {
+            limit,
+            window,
+            hits: Mutex::new(HashMap::new()),
+        }
     }
 
     pub fn check(&self, key: IpAddr) -> Result<(), ApiError> {
@@ -170,13 +185,17 @@ mod tests {
     async fn password_roundtrip() {
         let h = hash_password("correct horse battery".into()).await.unwrap();
         assert!(h.starts_with("$argon2id$"));
-        assert!(verify_password("correct horse battery".into(), h.clone()).await.unwrap());
+        assert!(verify_password("correct horse battery".into(), h.clone())
+            .await
+            .unwrap());
         assert!(!verify_password("wrong".into(), h).await.unwrap());
     }
 
     #[tokio::test]
     async fn dummy_hash_parses() {
-        assert!(!verify_password("x".into(), DUMMY_HASH.into()).await.unwrap());
+        assert!(!verify_password("x".into(), DUMMY_HASH.into())
+            .await
+            .unwrap());
     }
 
     #[test]

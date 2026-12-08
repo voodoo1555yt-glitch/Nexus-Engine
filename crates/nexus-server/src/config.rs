@@ -35,10 +35,12 @@ where
     T::Err: std::fmt::Display,
 {
     match env::var(name) {
-        Ok(v) if !v.trim().is_empty() => v.trim().parse().map_err(|e: T::Err| ConfigError::Invalid {
-            name,
-            reason: e.to_string(),
-        }),
+        Ok(v) if !v.trim().is_empty() => {
+            v.trim().parse().map_err(|e: T::Err| ConfigError::Invalid {
+                name,
+                reason: e.to_string(),
+            })
+        }
         _ => Ok(default),
     }
 }
@@ -69,7 +71,9 @@ impl Config {
             token_ttl: Duration::from_secs(ttl_hours * 3600),
             allow_registration: parse("NEXUS_ALLOW_REGISTRATION", true)?,
             cors_origins,
-            studio_dir: env::var("NEXUS_STUDIO_DIR").ok().filter(|s| !s.trim().is_empty()),
+            studio_dir: env::var("NEXUS_STUDIO_DIR")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
             auth_rate_limit: parse("NEXUS_AUTH_RATE_LIMIT", 20)?,
             db_max_connections: parse("NEXUS_DB_MAX_CONNECTIONS", 10)?,
         })

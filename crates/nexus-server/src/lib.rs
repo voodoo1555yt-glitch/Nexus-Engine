@@ -8,7 +8,10 @@ pub mod routes;
 pub mod state;
 pub mod validate;
 
-use axum::{http::{HeaderName, HeaderValue, Method}, Router};
+use axum::{
+    http::{HeaderName, HeaderValue, Method},
+    Router,
+};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     limit::RequestBodyLimitLayer,
@@ -28,12 +31,17 @@ pub fn build_app(state: AppState) -> Router {
     if let Some(dir) = &state.config.studio_dir {
         let index = format!("{dir}/index.html");
         app = app.fallback_service(
-            tower_http::services::ServeDir::new(dir).fallback(tower_http::services::ServeFile::new(index)),
+            tower_http::services::ServeDir::new(dir)
+                .fallback(tower_http::services::ServeFile::new(index)),
         );
     }
 
-    let origins: Vec<HeaderValue> =
-        state.config.cors_origins.iter().filter_map(|o| HeaderValue::from_str(o).ok()).collect();
+    let origins: Vec<HeaderValue> = state
+        .config
+        .cors_origins
+        .iter()
+        .filter_map(|o| HeaderValue::from_str(o).ok())
+        .collect();
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])

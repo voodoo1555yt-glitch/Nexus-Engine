@@ -22,10 +22,13 @@ where
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
         match Json::<T>::from_request(req, state).await {
             Ok(Json(v)) => Ok(ApiJson(v)),
-            Err(JsonRejection::MissingJsonContentType(_)) => {
-                Err(ApiError::BadRequest("expected Content-Type: application/json".into()))
-            }
-            Err(e) => Err(ApiError::BadRequest(format!("invalid JSON body: {}", e.body_text()))),
+            Err(JsonRejection::MissingJsonContentType(_)) => Err(ApiError::BadRequest(
+                "expected Content-Type: application/json".into(),
+            )),
+            Err(e) => Err(ApiError::BadRequest(format!(
+                "invalid JSON body: {}",
+                e.body_text()
+            ))),
         }
     }
 }
@@ -43,7 +46,8 @@ impl Validator {
 
     pub fn check(&mut self, ok: bool, field: &str, message: &str) -> &mut Self {
         if !ok && !self.errors.contains_key(field) {
-            self.errors.insert(field.into(), Value::String(message.into()));
+            self.errors
+                .insert(field.into(), Value::String(message.into()));
         }
         self
     }
@@ -95,7 +99,9 @@ pub fn password_problem(password: &str) -> Option<&'static str> {
 pub fn is_valid_slug(slug: &str) -> bool {
     let len = slug.len();
     (2..=63).contains(&len)
-        && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         && !slug.starts_with('-')
         && !slug.ends_with('-')
         && !slug.contains("--")
@@ -117,7 +123,10 @@ pub fn slugify(name: &str) -> String {
 }
 
 pub fn clean_text(s: &str) -> String {
-    s.trim().chars().filter(|c| !c.is_control() || *c == '\n').collect()
+    s.trim()
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .collect()
 }
 
 #[cfg(test)]

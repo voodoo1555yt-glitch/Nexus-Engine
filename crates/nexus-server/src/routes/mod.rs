@@ -19,7 +19,12 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/me", get(auth::me))
         .route("/auth/password", post(auth::change_password))
         .route("/projects", get(projects::list).post(projects::create))
-        .route("/projects/{id}", get(projects::get_one).patch(projects::update).delete(projects::delete))
+        .route(
+            "/projects/{id}",
+            get(projects::get_one)
+                .patch(projects::update)
+                .delete(projects::delete),
+        )
         .route("/activity", get(system::activity))
         .route("/users", get(auth::list_users))
         .route("/system/database", get(system::database))

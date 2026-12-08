@@ -46,11 +46,22 @@ pub async fn list(
     let limit = q.limit.unwrap_or(50);
     let offset = q.offset.unwrap_or(0);
     Validator::new()
-        .check((1..=100).contains(&limit), "limit", "must be between 1 and 100")
+        .check(
+            (1..=100).contains(&limit),
+            "limit",
+            "must be between 1 and 100",
+        )
         .check(offset >= 0, "offset", "must be >= 0")
         .finish()?;
     let search = q.q.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let pattern = search.map(|s| format!("%{}%", s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")));
+    let pattern = search.map(|s| {
+        format!(
+            "%{}%",
+            s.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        )
+    });
     let owner_filter: Option<Uuid> = if user.is_admin() { None } else { Some(user.id) };
 
     let where_sql = "WHERE ($1::uuid IS NULL OR owner_id = $1) AND ($2::text IS NULL OR name ILIKE $2 OR slug ILIKE $2)";
@@ -68,7 +79,9 @@ pub async fn list(
         .bind(&pattern)
         .fetch_one(&state.db)
         .await?;
-    Ok(Json(json!({ "data": projects, "total": total, "limit": limit, "offset": offset })))
+    Ok(Json(
+        json!({ "data": projects, "total": total, "limit": limit, "offset": offset }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -84,12 +97,27 @@ pub async fn create(
     ApiJson(body): ApiJson<CreateIn>,
 ) -> ApiResult<(StatusCode, Json<Project>)> {
     let name = clean_text(&body.name);
-    let slug = body.slug.map(|s| s.trim().to_string()).unwrap_or_else(|| slugify(&name));
+    let slug = body
+        .slug
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| slugify(&name));
     let description = clean_text(body.description.as_deref().unwrap_or(""));
     Validator::new()
-        .check(!name.is_empty() && name.chars().count() <= 100, "name", "must be 1-100 characters")
-        .check(is_valid_slug(&slug), "slug", "must be 2-63 lowercase letters, digits or single hyphens")
-        .check(description.chars().count() <= 1000, "description", "must be at most 1000 characters")
+        .check(
+            !name.is_empty() && name.chars().count() <= 100,
+            "name",
+            "must be 1-100 characters",
+        )
+        .check(
+            is_valid_slug(&slug),
+            "slug",
+            "must be 2-63 lowercase letters, digits or single hyphens",
+        )
+        .check(
+            description.chars().count() <= 1000,
+            "description",
+            "must be at most 1000 characters",
+        )
         .finish()?;
 
     let project: Project = sqlx::query_as(&format!(
@@ -105,7 +133,14 @@ pub async fn create(
         ApiError::Conflict(_) => ApiError::Conflict(format!("you already have a project with slug '{slug}'")),
         other => other,
     })?;
-    activity::record(&state.db, Some(user.id), "project.created", Some(project.slug.clone()), json!({ "project_id": project.id })).await;
+    activity::record(
+        &state.db,
+        Some(user.id),
+        "project.created",
+        Some(project.slug.clone()),
+        json!({ "project_id": project.id }),
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(project)))
 }
 
@@ -126,7 +161,11 @@ fn parse_id(id: &str) -> ApiResult<Uuid> {
     Uuid::parse_str(id).map_err(|_| ApiError::NotFound("project"))
 }
 
-pub async fn get_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Project>> {
+pub async fn get_one(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Project>> {
     Ok(Json(load_accessible(&state, &user, parse_id(&id)?).await?))
 }
 
@@ -143,11 +182,27 @@ pub async fn update(
     ApiJson(body): ApiJson<UpdateIn>,
 ) -> ApiResult<Json<Project>> {
     let existing = load_accessible(&state, &user, parse_id(&id)?).await?;
-    let name = body.name.as_deref().map(clean_text).unwrap_or(existing.name);
-    let description = body.description.as_deref().map(clean_text).unwrap_or(existing.description);
+    let name = body
+        .name
+        .as_deref()
+        .map(clean_text)
+        .unwrap_or(existing.name);
+    let description = body
+        .description
+        .as_deref()
+        .map(clean_text)
+        .unwrap_or(existing.description);
     Validator::new()
-        .check(!name.is_empty() && name.chars().count() <= 100, "name", "must be 1-100 characters")
-        .check(description.chars().count() <= 1000, "description", "must be at most 1000 characters")
+        .check(
+            !name.is_empty() && name.chars().count() <= 100,
+            "name",
+            "must be 1-100 characters",
+        )
+        .check(
+            description.chars().count() <= 1000,
+            "description",
+            "must be at most 1000 characters",
+        )
         .finish()?;
     let p: Project = sqlx::query_as(&format!(
         "UPDATE projects SET name = $1, description = $2, updated_at = now() WHERE id = $3 RETURNING {COLS}"
@@ -157,13 +212,34 @@ pub async fn update(
     .bind(existing.id)
     .fetch_one(&state.db)
     .await?;
-    activity::record(&state.db, Some(user.id), "project.updated", Some(p.slug.clone()), json!({ "project_id": p.id })).await;
+    activity::record(
+        &state.db,
+        Some(user.id),
+        "project.updated",
+        Some(p.slug.clone()),
+        json!({ "project_id": p.id }),
+    )
+    .await;
     Ok(Json(p))
 }
 
-pub async fn delete(State(state): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<StatusCode> {
+pub async fn delete(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
     let p = load_accessible(&state, &user, parse_id(&id)?).await?;
-    sqlx::query("DELETE FROM projects WHERE id = $1").bind(p.id).execute(&state.db).await?;
-    activity::record(&state.db, Some(user.id), "project.deleted", Some(p.slug), json!({ "project_id": p.id })).await;
+    sqlx::query("DELETE FROM projects WHERE id = $1")
+        .bind(p.id)
+        .execute(&state.db)
+        .await?;
+    activity::record(
+        &state.db,
+        Some(user.id),
+        "project.deleted",
+        Some(p.slug),
+        json!({ "project_id": p.id }),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }

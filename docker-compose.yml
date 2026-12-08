@@ -1,0 +1,24 @@
+# Local stack: PostgreSQL + NEXUS Core (serving NEXUS Studio at http://localhost:8080).
+# Set NEXUS_DB_PASSWORD in your shell or a .env file before `docker compose up`.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: ${NEXUS_DB_PASSWORD:?set NEXUS_DB_PASSWORD}
+      POSTGRES_DB: nexus
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus -d nexus"]
+      interval: 5s
+      retries: 10
+  nexus:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://nexus:${NEXUS_DB_PASSWORD}@db:5432/nexus
+      NEXUS_ALLOW_REGISTRATION: ${NEXUS_ALLOW_REGISTRATION:-true}
+    ports: ["8080:8080"]
+volumes:
+  pgdata:

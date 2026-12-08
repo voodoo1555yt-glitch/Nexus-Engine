@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "license": "MIT",
-  "workspaces": ["packages/sdk", "packages/cli"],
+  "workspaces": ["packages/sdk", "packages/cli", "apps/studio"],
   "scripts": {
     "build": "npm run build -w @nexus-engine/sdk && npm run build -w @nexus-engine/cli && npm run build -w @nexus-engine/studio",
     "test": "npm test -w @nexus-engine/sdk && npm test -w @nexus-engine/cli",
