@@ -1,0 +1,7 @@
+/target
+node_modules/
+dist/
+.env
+*.log
+nexus.config.local.json
+coverage/
