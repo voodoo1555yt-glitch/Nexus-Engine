@@ -22,8 +22,12 @@ export function Overview() {
           hint={h?.database.latency_ms !== undefined ? `${h.database.latency_ms} ms round-trip` : undefined}
           tone={h?.database.status === "up" ? "ok" : "bad"}
         />
-        <Stat label="Projects" value={db.data?.tables.projects ?? "…"} hint="total on this server" />
-        <Stat label="Users" value={db.data?.tables.users ?? "…"} hint={db.data ? `${db.data.tables.active_sessions} active sessions` : undefined} />
+        <Stat label="Projects" value={db.data?.tables.projects ?? "…"} hint={db.data?.tables.scope === "server" ? "total on this server" : "yours"} />
+        {db.data?.tables.scope === "user" ? (
+          <Stat label="API keys" value={db.data.tables.api_keys} hint={`${db.data.tables.active_sessions} active session(s) of yours`} />
+        ) : (
+          <Stat label="Users" value={db.data?.tables.users ?? "…"} hint={db.data ? `${db.data.tables.active_sessions} active sessions · ${db.data.tables.api_keys} API keys` : undefined} />
+        )}
       </div>
       <ErrorBox error={db.error} />
       <Card title="Recent activity" actions={<a href="#/activity">View all →</a>}>

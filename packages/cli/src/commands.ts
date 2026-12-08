@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { NexusClient, NexusError } from "@nexus-engine/sdk";
+import { NexusClient, NexusError, runBench } from "@nexus-engine/sdk";
 
 import { clearToken, getToken, saveToken } from "./credentials.js";
 import { ask, askHidden } from "./prompt.js";
@@ -244,9 +244,12 @@ export async function test(args: ParsedArgs): Promise<number> {
   const env = { ...loadEnvFile(root), ...process.env } as NodeJS.ProcessEnv;
   const suites: [string, string, string[]][] = [
     ["rust (nexus-server)", "cargo", ["test", "-p", "nexus-server"]],
-    ["typescript (sdk + cli)", "npm", ["test"]],
+    ["typescript (sdk + cli + studio)", "npm", ["test"]],
   ];
-  if (args.flags.e2e) suites.push(["e2e (live server)", "node", ["tests/e2e.mjs"]]);
+  if (args.flags.e2e) {
+    suites.push(["e2e (live server)", "node", ["tests/e2e.mjs"]]);
+    suites.push(["studio (browser, live server)", "node", ["tests/studio.e2e.mjs"]]);
+  }
   const results: [string, number][] = [];
   for (const [name, cmd, a] of suites) {
     console.log(color.bold(`\n▶ ${name}: ${cmd} ${a.join(" ")}`));
@@ -256,4 +259,159 @@ export async function test(args: ParsedArgs): Promise<number> {
   console.log(color.bold("\nSummary"));
   for (const [name, code] of results) console.log(`${code === 0 ? color.green("PASS") : color.red("FAIL")}  ${name}${code ? ` (exit ${code})` : ""}`);
   return results.some(([, c]) => c !== 0) ? 1 : 0;
+}
+
+function num(v: string | boolean | undefined, def: number, name: string): number {
+  if (v === undefined) return def;
+  const n = Number(v);
+  if (typeof v !== "string" || !Number.isFinite(n)) throw new Error(`--${name} must be a number`);
+  return n;
+}
+
+/** nexus bench — NEXUS Bench load test against a running server. */
+export async function bench(args: ParsedArgs): Promise<number> {
+  const c = client(args.flags);
+  const target = typeof args.flags.target === "string" ? args.flags.target : "health";
+  const requests = num(args.flags.requests, 1000, "requests");
+  const concurrency = num(args.flags.concurrency, 32, "concurrency");
+  const maxErrorRate = num(args.flags["max-error-rate"], 0, "max-error-rate");
+  const targets: Record<string, { path: string; auth: boolean }> = {
+    health: { path: "/health", auth: false },
+    projects: { path: "/api/v1/projects?limit=20", auth: true },
+    me: { path: "/api/v1/auth/me", auth: true },
+  };
+  const t = targets[target];
+  if (!t) throw new Error(`unknown --target ${target} (choose: ${Object.keys(targets).join(", ")})`);
+  if (t.auth) requireLogin(c);
+  const headers: Record<string, string> = t.auth ? { authorization: `Bearer ${c.getToken()}` } : {};
+  (args.flags.json ? console.error : console.log)(color.dim(`NEXUS Bench → GET ${c.baseUrl}${t.path}  requests=${requests} concurrency=${concurrency}`));
+  let lastPct = -1;
+  const r = await runBench({
+    url: c.baseUrl + t.path,
+    headers,
+    requests,
+    concurrency,
+    onProgress: (d, total) => {
+      const pct = Math.floor((d / total) * 10) * 10;
+      if (pct !== lastPct && process.stderr.isTTY) process.stderr.write(`\r  ${pct}%`);
+      lastPct = pct;
+    },
+  });
+  if (process.stderr.isTTY) process.stderr.write("\r       \r");
+  if (args.flags.json) {
+    console.log(JSON.stringify(r, null, 2));
+  } else {
+    const l = r.latencyMs;
+    console.log(`${color.bold("requests")}    ${r.requests} in ${(r.durationMs / 1000).toFixed(2)}s  →  ${color.bold(r.requestsPerSecond.toFixed(0) + " req/s")}`);
+    console.log(`${color.bold("ok/failed")}   ${color.green(String(r.ok))} / ${r.failed ? color.red(String(r.failed)) : "0"}   statuses ${JSON.stringify(r.statuses)}`);
+    console.log(`${color.bold("latency ms")}  min ${l.min}  mean ${l.mean}  p50 ${l.p50}  p90 ${l.p90}  p95 ${l.p95}  p99 ${l.p99}  max ${l.max}`);
+    if (t.auth === false && r.statuses["429"]) console.log(color.yellow("note: 429s mean you hit a rate limit"));
+  }
+  const errorRate = r.failed / r.requests;
+  if (errorRate > maxErrorRate) {
+    console.error(color.red(`error rate ${(errorRate * 100).toFixed(2)}% exceeds --max-error-rate ${maxErrorRate}`));
+    return 1;
+  }
+  return 0;
+}
+
+/** nexus keys <project-id> [list|create <name>|revoke <key-id>] */
+export async function keys(args: ParsedArgs): Promise<number> {
+  const c = client(args.flags);
+  requireLogin(c);
+  const [projectId, sub = "list", ...rest] = args.positional;
+  if (!projectId) throw new Error("usage: nexus keys <project-id> [list|create <name>|revoke <key-id>]");
+  if (sub === "list") {
+    const ks = await c.keys.list(projectId);
+    if (args.flags.json) return console.log(JSON.stringify(ks, null, 2)), 0;
+    if (!ks.length) console.log(color.dim("no keys — create one: nexus keys <project-id> create <name>"));
+    for (const k of ks) {
+      const state = k.revoked_at ? color.red("revoked") : color.green("active ");
+      console.log(`${k.id}  ${state}  ${k.key_prefix}…  ${k.name}  ${color.dim(k.last_used_at ? "last used " + k.last_used_at : "never used")}`);
+    }
+    return 0;
+  }
+  if (sub === "create") {
+    const name = rest.join(" ");
+    if (!name) throw new Error("usage: nexus keys <project-id> create <name>");
+    const k = await c.keys.create(projectId, name);
+    if (args.flags.json) return console.log(JSON.stringify(k, null, 2)), 0;
+    console.log(color.green(`created key "${k.api_key.name}" (${k.api_key.id})`));
+    console.log(`\n  ${color.bold(k.key)}\n`);
+    console.log(color.yellow("This is the only time the key is shown. Store it in your secret manager."));
+    return 0;
+  }
+  if (sub === "revoke") {
+    if (!rest[0]) throw new Error("usage: nexus keys <project-id> revoke <key-id>");
+    await c.keys.revoke(projectId, rest[0]);
+    console.log(color.green(`revoked ${rest[0]}`));
+    return 0;
+  }
+  throw new Error(`unknown keys subcommand: ${sub}`);
+}
+
+/** nexus users [list|role <id> <admin|member>|delete <id>] (admin) */
+export async function users(args: ParsedArgs): Promise<number> {
+  const c = client(args.flags);
+  requireLogin(c);
+  const [sub = "list", id, role] = args.positional;
+  if (sub === "list") {
+    const us = await c.users.list();
+    if (args.flags.json) return console.log(JSON.stringify(us, null, 2)), 0;
+    for (const u of us) console.log(`${u.id}  ${u.role.padEnd(6)}  ${u.email}  ${color.dim(u.display_name)}`);
+    return 0;
+  }
+  if (sub === "role") {
+    if (!id || (role !== "admin" && role !== "member")) throw new Error("usage: nexus users role <id> <admin|member>");
+    const u = await c.users.setRole(id, role);
+    console.log(color.green(`${u.email} is now ${u.role}`));
+    return 0;
+  }
+  if (sub === "delete") {
+    if (!id) throw new Error("usage: nexus users delete <id>");
+    if (!args.flags.yes) throw new Error("deleting a user also deletes their projects and keys; re-run with --yes to confirm");
+    await c.users.delete(id);
+    console.log(color.green(`deleted ${id}`));
+    return 0;
+  }
+  throw new Error(`unknown users subcommand: ${sub}`);
+}
+
+/** nexus live <project-id> [--publish <event> --data <json>] [--seconds n] — tail or publish Live events. */
+export async function live(args: ParsedArgs): Promise<number> {
+  const c = client(args.flags);
+  requireLogin(c);
+  const projectId = args.positional[0];
+  if (!projectId) throw new Error("usage: nexus live <project-id> [--publish <event> [--data <json>]] [--seconds n]");
+  const conn = await c.live.connect();
+  const presence = await conn.subscribe(projectId);
+  if (typeof args.flags.publish === "string") {
+    let data: unknown = null;
+    if (typeof args.flags.data === "string") {
+      try {
+        data = JSON.parse(args.flags.data);
+      } catch {
+        throw new Error("--data must be valid JSON");
+      }
+    }
+    const echoed = new Promise<void>((res) => conn.onEvent((e) => e.event === args.flags.publish && res(), projectId));
+    conn.publish(projectId, args.flags.publish, data);
+    await Promise.race([echoed, new Promise((_, rej) => setTimeout(() => rej(new Error("no echo from server within 5s")), 5000))]);
+    console.log(color.green(`published ${args.flags.publish} to ${projectId}`));
+    conn.close();
+    return 0;
+  }
+  console.log(color.dim(`connected · ${presence.length} present: ${presence.map((p) => p.display_name).join(", ")} · Ctrl+C to stop`));
+  conn.onMessage((m) => {
+    if (m.type === "event") console.log(`${color.dim(m.at)} ${color.bold(m.event)} ${color.dim("from " + m.from.kind)} ${JSON.stringify(m.data)}`);
+    else if (m.type === "presence") console.log(color.dim(`${m.member.display_name} ${m.action}`));
+    else if (m.type === "error") console.error(color.red(`[${m.code}] ${m.message}`));
+  });
+  const seconds = args.flags.seconds !== undefined ? num(args.flags.seconds, 0, "seconds") : 0;
+  await new Promise<void>((res) => {
+    conn.onClose(res);
+    process.once("SIGINT", () => { conn.close(); res(); });
+    if (seconds > 0) setTimeout(() => { conn.close(); res(); }, seconds * 1000);
+  });
+  return 0;
 }

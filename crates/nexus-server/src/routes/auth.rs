@@ -1,8 +1,6 @@
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-
 use axum::{
-    extract::{ConnectInfo, FromRequestParts, State},
-    http::{request::Parts, StatusCode},
+    extract::{Path, State},
+    http::StatusCode,
     Json,
 };
 use chrono::{DateTime, Utc};
@@ -12,27 +10,11 @@ use uuid::Uuid;
 
 use crate::{
     activity,
-    auth::{generate_token, hash_password, verify_password, AuthUser, DUMMY_HASH},
+    auth::{generate_token, hash_password, verify_password, AuthUser, ClientIp, DUMMY_HASH},
     error::{ApiError, ApiResult},
     state::AppState,
-    validate::{clean_text, is_valid_email, password_problem, ApiJson, Validator},
+    validate::{clean_text, is_valid_email, parse_uuid, password_problem, ApiJson, Validator},
 };
-
-/// Client IP from the socket (falls back to 0.0.0.0 when unavailable, e.g. in tests).
-pub struct ClientIp(pub IpAddr);
-
-impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
-    type Rejection = std::convert::Infallible;
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        Ok(ClientIp(
-            parts
-                .extensions
-                .get::<ConnectInfo<SocketAddr>>()
-                .map(|c| c.0.ip())
-                .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
-        ))
-    }
-}
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct UserOut {
@@ -309,4 +291,80 @@ pub async fn list_users(
     .fetch_all(&state.db)
     .await?;
     Ok(Json(json!({ "data": users })))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateUserIn {
+    role: String,
+}
+
+/// Admin only: change a user's role. Admins cannot change their own role (prevents lock-out).
+pub async fn update_user(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    ApiJson(body): ApiJson<UpdateUserIn>,
+) -> ApiResult<Json<UserOut>> {
+    user.require_admin()?;
+    let id = parse_uuid(&id, "user")?;
+    Validator::new()
+        .check(
+            body.role == "admin" || body.role == "member",
+            "role",
+            "must be 'admin' or 'member'",
+        )
+        .finish()?;
+    if id == user.id {
+        return Err(ApiError::Forbidden(
+            "you cannot change your own role".into(),
+        ));
+    }
+    let u: UserOut = sqlx::query_as(
+        "UPDATE users SET role = $1, updated_at = now() WHERE id = $2
+         RETURNING id, email, display_name, role, created_at",
+    )
+    .bind(&body.role)
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(ApiError::NotFound("user"))?;
+    activity::record(
+        &state.db,
+        Some(user.id),
+        "user.role_changed",
+        Some(u.email.clone()),
+        json!({ "role": body.role }),
+    )
+    .await;
+    Ok(Json(u))
+}
+
+/// Admin only: delete a user (their sessions, projects and keys cascade).
+pub async fn delete_user(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    user.require_admin()?;
+    let id = parse_uuid(&id, "user")?;
+    if id == user.id {
+        return Err(ApiError::Forbidden(
+            "you cannot delete your own account here".into(),
+        ));
+    }
+    let email: Option<String> =
+        sqlx::query_scalar("DELETE FROM users WHERE id = $1 RETURNING email")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?;
+    let email = email.ok_or(ApiError::NotFound("user"))?;
+    activity::record(
+        &state.db,
+        Some(user.id),
+        "user.deleted",
+        Some(email),
+        json!({ "user_id": id }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -122,6 +122,11 @@ pub fn slugify(name: &str) -> String {
     s.trim_end_matches('-').to_string()
 }
 
+/// Parse a path id; malformed ids are reported as "not found" rather than leaking parser errors.
+pub fn parse_uuid(s: &str, what: &'static str) -> Result<uuid::Uuid, ApiError> {
+    uuid::Uuid::parse_str(s).map_err(|_| ApiError::NotFound(what))
+}
+
 pub fn clean_text(s: &str) -> String {
     s.trim()
         .chars()

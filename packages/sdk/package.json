@@ -1,6 +1,6 @@
 {
   "name": "@nexus-engine/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "NEXUS SDK: typed TypeScript client for the NEXUS Core API",
   "license": "MIT",
   "type": "module",

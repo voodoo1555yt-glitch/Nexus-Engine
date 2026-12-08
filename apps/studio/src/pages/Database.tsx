@@ -18,11 +18,11 @@ export function Database() {
             <Stat label="Pool" value={`${d.pool.size - d.pool.idle} / ${d.pool.max}`} hint={`${d.pool.size} open, ${d.pool.idle} idle`} />
           </div>
           <div className="grid two">
-            <Card title="Tables">
+            <Card title={d.tables.scope === "server" ? "Tables (server-wide)" : "Your data (server-wide counts are admin-only)"}>
               <table>
                 <thead><tr><th>Table</th><th className="num">Rows</th></tr></thead>
                 <tbody>
-                  {Object.entries(d.tables).map(([k, v]) => (
+                  {Object.entries(d.tables).filter(([k, v]) => k !== "scope" && v !== null).map(([k, v]) => (
                     <tr key={k}><td><code>{k}</code></td><td className="num">{v}</td></tr>
                   ))}
                 </tbody>

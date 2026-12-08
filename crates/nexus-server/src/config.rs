@@ -20,6 +20,10 @@ pub struct Config {
     pub auth_rate_limit: u32,
     /// Max database connections (`NEXUS_DB_MAX_CONNECTIONS`, default 10).
     pub db_max_connections: u32,
+    /// Trust the right-most `X-Forwarded-For` entry for client IPs (`NEXUS_TRUST_PROXY`, default false).
+    pub trust_proxy: bool,
+    /// Expose Prometheus metrics at `/metrics` (`NEXUS_METRICS`, default true).
+    pub metrics_enabled: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -76,6 +80,8 @@ impl Config {
                 .filter(|s| !s.trim().is_empty()),
             auth_rate_limit: parse("NEXUS_AUTH_RATE_LIMIT", 20)?,
             db_max_connections: parse("NEXUS_DB_MAX_CONNECTIONS", 10)?,
+            trust_proxy: parse("NEXUS_TRUST_PROXY", false)?,
+            metrics_enabled: parse("NEXUS_METRICS", true)?,
         })
     }
 
@@ -90,6 +96,8 @@ impl Config {
             studio_dir: None,
             auth_rate_limit: 1000,
             db_max_connections: 5,
+            trust_proxy: false,
+            metrics_enabled: true,
         }
     }
 }

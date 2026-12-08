@@ -146,7 +146,11 @@ pub async fn create(
 
 /// Fetch a project the caller may access. Returns 404 (not 403) for other
 /// users' projects so that IDs cannot be probed.
-async fn load_accessible(state: &AppState, user: &AuthUser, id: Uuid) -> ApiResult<Project> {
+pub(crate) async fn load_accessible(
+    state: &AppState,
+    user: &AuthUser,
+    id: Uuid,
+) -> ApiResult<Project> {
     let p: Option<Project> = sqlx::query_as(&format!("SELECT {COLS} FROM projects WHERE id = $1"))
         .bind(id)
         .fetch_optional(&state.db)
@@ -158,7 +162,7 @@ async fn load_accessible(state: &AppState, user: &AuthUser, id: Uuid) -> ApiResu
 }
 
 fn parse_id(id: &str) -> ApiResult<Uuid> {
-    Uuid::parse_str(id).map_err(|_| ApiError::NotFound("project"))
+    crate::validate::parse_uuid(id, "project")
 }
 
 pub async fn get_one(
@@ -220,6 +224,12 @@ pub async fn update(
         json!({ "project_id": p.id }),
     )
     .await;
+    state.live.publish_event(
+        p.id,
+        "project.updated",
+        json!(p),
+        json!({ "kind": "system", "user_id": user.id }),
+    );
     Ok(Json(p))
 }
 
@@ -237,9 +247,15 @@ pub async fn delete(
         &state.db,
         Some(user.id),
         "project.deleted",
-        Some(p.slug),
+        Some(p.slug.clone()),
         json!({ "project_id": p.id }),
     )
     .await;
+    state.live.publish_event(
+        p.id,
+        "project.deleted",
+        json!({ "id": p.id, "slug": p.slug }),
+        json!({ "kind": "system", "user_id": user.id }),
+    );
     Ok(StatusCode::NO_CONTENT)
 }

@@ -1,0 +1,1444 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "NEXUS Core API",
+  "version": "0.2.0",
+  "license": {
+   "name": "MIT",
+   "identifier": "MIT"
+  },
+  "description": "REST API of NEXUS Core. Every error uses the `Error` schema. NEXUS Live is a WebSocket at `/api/v1/live`; see docs/live.md for its protocol."
+ },
+ "servers": [
+  {
+   "url": "http://127.0.0.1:8080"
+  }
+ ],
+ "tags": [
+  {
+   "name": "system"
+  },
+  {
+   "name": "auth"
+  },
+  {
+   "name": "users"
+  },
+  {
+   "name": "projects"
+  },
+  {
+   "name": "api-keys"
+  },
+  {
+   "name": "live"
+  }
+ ],
+ "paths": {
+  "/health": {
+   "get": {
+    "summary": "Liveness and database check",
+    "tags": [
+     "system"
+    ],
+    "responses": {
+     "200": {
+      "description": "Healthy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Database unreachable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": []
+   }
+  },
+  "/metrics": {
+   "get": {
+    "summary": "Prometheus metrics (text format; disable with NEXUS_METRICS=false)",
+    "tags": [
+     "system"
+    ],
+    "responses": {
+     "200": {
+      "description": "Metrics",
+      "content": {
+       "text/plain": {
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": []
+   }
+  },
+  "/api/v1/status": {
+   "get": {
+    "summary": "Alias of /health",
+    "tags": [
+     "system"
+    ],
+    "responses": {
+     "200": {
+      "description": "Healthy",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Degraded",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Health"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": []
+   }
+  },
+  "/api/v1/openapi.json": {
+   "get": {
+    "summary": "This document",
+    "tags": [
+     "system"
+    ],
+    "responses": {
+     "200": {
+      "description": "OpenAPI document",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": []
+   }
+  },
+  "/api/v1/auth/register": {
+   "post": {
+    "summary": "Create an account (first account becomes admin)",
+    "tags": [
+     "auth"
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AuthSession"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "email": {
+          "type": "string",
+          "format": "email"
+         },
+         "password": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 128
+         },
+         "display_name": {
+          "type": "string",
+          "maxLength": 80
+         }
+        },
+        "required": [
+         "email",
+         "password"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/login": {
+   "post": {
+    "summary": "Log in",
+    "tags": [
+     "auth"
+    ],
+    "responses": {
+     "200": {
+      "description": "Session",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AuthSession"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "email": {
+          "type": "string"
+         },
+         "password": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "email",
+         "password"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/logout": {
+   "post": {
+    "summary": "Revoke the current token",
+    "tags": [
+     "auth"
+    ],
+    "responses": {
+     "204": {
+      "description": "Revoked"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/auth/logout-all": {
+   "post": {
+    "summary": "Revoke all of the user's sessions",
+    "tags": [
+     "auth"
+    ],
+    "responses": {
+     "200": {
+      "description": "Revoked",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "revoked_sessions": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "revoked_sessions"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/auth/me": {
+   "get": {
+    "summary": "Current user",
+    "tags": [
+     "auth"
+    ],
+    "responses": {
+     "200": {
+      "description": "User",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/User"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/auth/password": {
+   "post": {
+    "summary": "Change password (revokes other sessions)",
+    "tags": [
+     "auth"
+    ],
+    "responses": {
+     "204": {
+      "description": "Changed"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "current_password": {
+          "type": "string"
+         },
+         "new_password": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 128
+         }
+        },
+        "required": [
+         "current_password",
+         "new_password"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/users": {
+   "get": {
+    "summary": "List users (admin)",
+    "tags": [
+     "users"
+    ],
+    "responses": {
+     "200": {
+      "description": "Users",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/User"
+           }
+          }
+         },
+         "required": [
+          "data"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/users/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string",
+      "format": "uuid"
+     }
+    }
+   ],
+   "patch": {
+    "summary": "Change a user's role (admin; not your own)",
+    "tags": [
+     "users"
+    ],
+    "responses": {
+     "200": {
+      "description": "User",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/User"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "role": {
+          "type": "string",
+          "enum": [
+           "admin",
+           "member"
+          ]
+         }
+        },
+        "required": [
+         "role"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Delete a user (admin; not yourself)",
+    "tags": [
+     "users"
+    ],
+    "responses": {
+     "204": {
+      "description": "Deleted"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/projects": {
+   "get": {
+    "summary": "List projects (own; all for admins)",
+    "tags": [
+     "projects"
+    ],
+    "responses": {
+     "200": {
+      "description": "Page",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectPage"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100,
+       "default": 50
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0
+      }
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "post": {
+    "summary": "Create a project",
+    "tags": [
+     "projects"
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Project"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+         },
+         "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9]|-(?!-))*[a-z0-9]$",
+          "minLength": 2,
+          "maxLength": 63
+         },
+         "description": {
+          "type": "string",
+          "maxLength": 1000
+         }
+        },
+        "required": [
+         "name"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/projects/{id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string",
+      "format": "uuid"
+     }
+    }
+   ],
+   "get": {
+    "summary": "Get a project",
+    "tags": [
+     "projects"
+    ],
+    "responses": {
+     "200": {
+      "description": "Project",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Project"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   },
+   "patch": {
+    "summary": "Update a project",
+    "tags": [
+     "projects"
+    ],
+    "responses": {
+     "200": {
+      "description": "Project",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Project"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+         },
+         "description": {
+          "type": "string",
+          "maxLength": 1000
+         }
+        },
+        "required": []
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Delete a project",
+    "tags": [
+     "projects"
+    ],
+    "responses": {
+     "204": {
+      "description": "Deleted"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/projects/{id}/keys": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string",
+      "format": "uuid"
+     }
+    }
+   ],
+   "get": {
+    "summary": "List a project's API keys",
+    "tags": [
+     "api-keys"
+    ],
+    "responses": {
+     "200": {
+      "description": "Keys",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/ApiKey"
+           }
+          }
+         },
+         "required": [
+          "data"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   },
+   "post": {
+    "summary": "Create an API key (plaintext returned once)",
+    "tags": [
+     "api-keys"
+    ],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "key": {
+           "type": "string",
+           "description": "nxk_\u2026 \u2014 shown only once"
+          },
+          "api_key": {
+           "$ref": "#/components/schemas/ApiKey"
+          }
+         },
+         "required": [
+          "key",
+          "api_key"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+         }
+        },
+        "required": [
+         "name"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/projects/{id}/keys/{key_id}": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string",
+      "format": "uuid"
+     }
+    },
+    {
+     "name": "key_id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string",
+      "format": "uuid"
+     }
+    }
+   ],
+   "delete": {
+    "summary": "Revoke an API key",
+    "tags": [
+     "api-keys"
+    ],
+    "responses": {
+     "204": {
+      "description": "Revoked"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/key/project": {
+   "get": {
+    "summary": "The project an API key belongs to",
+    "tags": [
+     "api-keys"
+    ],
+    "responses": {
+     "200": {
+      "description": "Project",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Project"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "apiKeyAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/key/events": {
+   "post": {
+    "summary": "Broadcast an event to the project's Live subscribers",
+    "tags": [
+     "api-keys"
+    ],
+    "responses": {
+     "202": {
+      "description": "Accepted",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "delivered_to": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "delivered_to"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "apiKeyAuth": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "event": {
+          "type": "string",
+          "pattern": "^[a-z0-9._:-]{1,64}$"
+         },
+         "data": {}
+        },
+        "required": [
+         "event"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/activity": {
+   "get": {
+    "summary": "Activity feed (own; all for admins)",
+    "tags": [
+     "system"
+    ],
+    "responses": {
+     "200": {
+      "description": "Activity",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/Activity"
+           }
+          }
+         },
+         "required": [
+          "data"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 200,
+       "default": 50
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/system/database": {
+   "get": {
+    "summary": "Database status (server-wide counts for admins)",
+    "tags": [
+     "system"
+    ],
+    "responses": {
+     "200": {
+      "description": "Status",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DatabaseStatus"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/system/info": {
+   "get": {
+    "summary": "Non-secret server configuration",
+    "tags": [
+     "system"
+    ],
+    "responses": {
+     "200": {
+      "description": "Info",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  },
+  "/api/v1/live": {
+   "get": {
+    "summary": "NEXUS Live WebSocket upgrade (authenticate with the first frame)",
+    "tags": [
+     "live"
+    ],
+    "responses": {
+     "101": {
+      "description": "Switching protocols"
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": []
+   }
+  },
+  "/api/v1/live/stats": {
+   "get": {
+    "summary": "Live connections and channels on this instance",
+    "tags": [
+     "live"
+    ],
+    "responses": {
+     "200": {
+      "description": "Stats",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "connections": {
+           "type": "integer"
+          },
+          "channels": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "connections",
+          "channels"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "$ref": "#/components/responses/Error"
+     }
+    },
+    "security": [
+     {
+      "bearerAuth": []
+     }
+    ]
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "bearerAuth": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "User session token (nxs_\u2026)"
+   },
+   "apiKeyAuth": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "Project API key (nxk_\u2026)"
+   }
+  },
+  "responses": {
+   "Error": {
+    "description": "Structured error",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/Error"
+      }
+     }
+    }
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "object",
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "details": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "code",
+       "message"
+      ]
+     }
+    },
+    "required": [
+     "error"
+    ]
+   },
+   "User": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "email": {
+      "type": "string"
+     },
+     "display_name": {
+      "type": "string"
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "admin",
+       "member"
+      ]
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "email",
+     "display_name",
+     "role",
+     "created_at"
+    ]
+   },
+   "AuthSession": {
+    "type": "object",
+    "properties": {
+     "token": {
+      "type": "string"
+     },
+     "token_type": {
+      "type": "string",
+      "const": "Bearer"
+     },
+     "expires_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "user": {
+      "$ref": "#/components/schemas/User"
+     }
+    },
+    "required": [
+     "token",
+     "token_type",
+     "expires_at",
+     "user"
+    ]
+   },
+   "Project": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "owner_id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     },
+     "slug": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "owner_id",
+     "name",
+     "slug",
+     "description",
+     "created_at",
+     "updated_at"
+    ]
+   },
+   "ProjectPage": {
+    "type": "object",
+    "properties": {
+     "data": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Project"
+      }
+     },
+     "total": {
+      "type": "integer"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "offset": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "data",
+     "total",
+     "limit",
+     "offset"
+    ]
+   },
+   "ApiKey": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "project_id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "name": {
+      "type": "string"
+     },
+     "key_prefix": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "last_used_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     },
+     "revoked_at": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "name",
+     "key_prefix",
+     "created_at"
+    ]
+   },
+   "Activity": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "user_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "user_email": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "action": {
+      "type": "string"
+     },
+     "target": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "metadata": {
+      "type": "object"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "action",
+     "metadata",
+     "created_at"
+    ]
+   },
+   "Health": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "type": "string",
+      "enum": [
+       "ok",
+       "degraded"
+      ]
+     },
+     "service": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     },
+     "uptime_seconds": {
+      "type": "integer"
+     },
+     "time": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "database": {
+      "type": "object",
+      "properties": {
+       "status": {
+        "type": "string",
+        "enum": [
+         "up",
+         "down"
+        ]
+       },
+       "latency_ms": {
+        "type": "number"
+       },
+       "error": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "status"
+      ]
+     }
+    },
+    "required": [
+     "status",
+     "version",
+     "database"
+    ]
+   },
+   "DatabaseStatus": {
+    "type": "object",
+    "description": "PostgreSQL version, latency, size, pool, row counts (tables.scope = server|user) and migrations"
+   }
+  }
+ }
+}

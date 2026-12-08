@@ -3,105 +3,11 @@
 //! Requires `TEST_DATABASE_URL` pointing at a database whose role has
 //! CREATEDB; each test creates (and drops) its own isolated database.
 
-use axum::{body::Body, http::Request, Router};
-use http_body_util::BodyExt;
-use nexus_server::{build_app, state::connect_and_migrate, AppState, Config};
-use serde_json::{json, Value};
-use sqlx::{Connection, PgConnection};
-use tower::ServiceExt;
+mod common;
 
-struct Ctx {
-    app: Router,
-    admin_url: String,
-    db_name: String,
-    state: AppState,
-}
-
-fn base_url() -> String {
-    std::env::var("TEST_DATABASE_URL").expect(
-        "TEST_DATABASE_URL must be set, e.g. postgres://nexus:password@localhost/nexus_test (role needs CREATEDB)",
-    )
-}
-
-impl Ctx {
-    async fn new() -> Self {
-        let admin_url = base_url();
-        let db_name = format!("nexus_t_{}", uuid::Uuid::new_v4().simple());
-        let mut conn = PgConnection::connect(&admin_url)
-            .await
-            .expect("connect to TEST_DATABASE_URL");
-        sqlx::query(&format!("CREATE DATABASE {db_name}"))
-            .execute(&mut conn)
-            .await
-            .unwrap();
-        conn.close().await.ok();
-        let (prefix, _) = admin_url.rsplit_once('/').unwrap();
-        let url = format!("{prefix}/{db_name}");
-        let config = Config::for_tests(url);
-        let pool = connect_and_migrate(&config).await.expect("migrate");
-        let state = AppState::new(pool, config);
-        Ctx {
-            app: build_app(state.clone()),
-            admin_url,
-            db_name,
-            state,
-        }
-    }
-
-    async fn cleanup(self) {
-        self.state.db.close().await;
-        let mut conn = PgConnection::connect(&self.admin_url).await.unwrap();
-        sqlx::query(&format!(
-            "DROP DATABASE IF EXISTS {} WITH (FORCE)",
-            self.db_name
-        ))
-        .execute(&mut conn)
-        .await
-        .ok();
-    }
-
-    async fn req(
-        &self,
-        method: &str,
-        path: &str,
-        token: Option<&str>,
-        body: Option<Value>,
-    ) -> (u16, Value) {
-        let mut b = Request::builder().method(method).uri(path);
-        if let Some(t) = token {
-            b = b.header("authorization", format!("Bearer {t}"));
-        }
-        let req = match body {
-            Some(v) => b
-                .header("content-type", "application/json")
-                .body(Body::from(v.to_string()))
-                .unwrap(),
-            None => b.body(Body::empty()).unwrap(),
-        };
-        let res = self.app.clone().oneshot(req).await.unwrap();
-        let status = res.status().as_u16();
-        let bytes = res.into_body().collect().await.unwrap().to_bytes();
-        let v = if bytes.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null)
-        };
-        (status, v)
-    }
-
-    async fn register(&self, email: &str) -> (String, Value) {
-        let (s, v) = self
-            .req(
-                "POST",
-                "/api/v1/auth/register",
-                None,
-                Some(json!({ "email": email, "password": "s3cure-passphrase" })),
-            )
-            .await;
-        assert_eq!(s, 201, "register failed: {v}");
-        (v["token"].as_str().unwrap().to_string(), v["user"].clone())
-    }
-}
+use axum::{body::Body, http::Request};
+use common::{Ctx, ServiceExt};
+use serde_json::json;
 
 #[tokio::test]
 async fn health_reports_database_up() {

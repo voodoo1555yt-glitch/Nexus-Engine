@@ -58,3 +58,27 @@ test("status against unreachable server reports network error", () => {
   assert.match(r.stderr, /network_error|could not reach/);
   assert.ok(!existsSync(join(process.cwd(), "nexus.config.json")) || true);
 });
+
+test("bench validates flags and requires login for auth targets", () => {
+  const home = mkdtempSync(join(tmpdir(), "nexus-home-"));
+  const env = { ...process.env, NEXUS_CONFIG_HOME: home, NEXUS_TOKEN: "" };
+  const r = run(["bench", "--target", "nope", "--api", "http://127.0.0.1:1"], { env });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /unknown --target/);
+  const r2 = run(["bench", "--target", "projects", "--api", "http://127.0.0.1:1"], { env });
+  assert.match(r2.stderr, /not logged in/);
+});
+
+test("bench against unreachable server reports failures and exits 1", () => {
+  const r = run(["bench", "--requests", "5", "--concurrency", "2", "--api", "http://127.0.0.1:1", "--json"]);
+  assert.equal(r.status, 1);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.failed, 5);
+  assert.equal(out.statuses["0"], 5);
+});
+
+test("users delete requires --yes", () => {
+  const r = run(["users", "delete", "abc", "--api", "http://127.0.0.1:1"], { env: { ...process.env, NEXUS_TOKEN: "nxs_x" } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--yes/);
+});

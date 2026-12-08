@@ -1,6 +1,6 @@
 {
   "name": "@nexus-engine/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "NEXUS CLI: init, dev, doctor, projects, test",
   "license": "MIT",
   "type": "module",
@@ -10,5 +10,5 @@
     "build": "tsc -p tsconfig.json && chmod +x dist/bin.js",
     "test": "npm run build && node --test test/*.test.mjs"
   },
-  "dependencies": { "@nexus-engine/sdk": "0.1.0" }
+  "dependencies": { "@nexus-engine/sdk": "0.2.0" }
 }

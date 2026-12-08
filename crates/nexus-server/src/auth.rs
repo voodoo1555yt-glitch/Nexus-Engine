@@ -3,7 +3,7 @@
 
 use std::{
     collections::HashMap,
-    net::IpAddr,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -12,7 +12,10 @@ use argon2::{
     password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Argon2,
 };
-use axum::{extract::FromRequestParts, http::request::Parts};
+use axum::{
+    extract::{ConnectInfo, FromRequestParts},
+    http::request::Parts,
+};
 use rand::RngCore;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -21,6 +24,7 @@ use uuid::Uuid;
 use crate::{error::ApiError, state::AppState};
 
 pub const TOKEN_PREFIX: &str = "nxs_";
+pub const API_KEY_PREFIX: &str = "nxk_";
 
 /// Hash a password with Argon2id and a random salt. Runs on a blocking thread.
 pub async fn hash_password(password: String) -> Result<String, ApiError> {
@@ -105,6 +109,38 @@ impl AuthUser {
     }
 }
 
+/// Resolve a user bearer token to the authenticated user, if the session is valid.
+pub async fn resolve_session(db: &sqlx::PgPool, token: &str) -> Result<Option<AuthUser>, ApiError> {
+    let token = token.trim();
+    if !(token.starts_with(TOKEN_PREFIX) && token.len() == TOKEN_PREFIX.len() + 64) {
+        return Ok(None);
+    }
+    let row: Option<(Uuid, String, String, Uuid)> = sqlx::query_as(
+        "UPDATE sessions s SET last_used_at = now()
+         FROM users u
+         WHERE s.token_hash = $1 AND s.expires_at > now() AND u.id = s.user_id
+         RETURNING u.id, u.email, u.role, s.id",
+    )
+    .bind(hash_token(token))
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|(id, email, role, session_id)| AuthUser {
+        id,
+        email,
+        role: Role::parse(&role),
+        session_id,
+    }))
+}
+
+fn bearer(parts: &Parts) -> Option<&str> {
+    parts
+        .headers
+        .get(http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .map(str::trim)
+}
+
 impl FromRequestParts<AppState> for AuthUser {
     type Rejection = ApiError;
 
@@ -112,32 +148,88 @@ impl FromRequestParts<AppState> for AuthUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let header = parts
-            .headers
-            .get(http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .ok_or(ApiError::Unauthorized)?;
-        let token = header
-            .strip_prefix("Bearer ")
-            .map(str::trim)
-            .filter(|t| t.starts_with(TOKEN_PREFIX) && t.len() == TOKEN_PREFIX.len() + 64)
-            .ok_or(ApiError::Unauthorized)?;
-        let row: Option<(Uuid, String, String, Uuid)> = sqlx::query_as(
-            "UPDATE sessions s SET last_used_at = now()
-             FROM users u
-             WHERE s.token_hash = $1 AND s.expires_at > now() AND u.id = s.user_id
-             RETURNING u.id, u.email, u.role, s.id",
+        let token = bearer(parts).ok_or(ApiError::Unauthorized)?;
+        resolve_session(&state.db, token)
+            .await?
+            .ok_or(ApiError::Unauthorized)
+    }
+}
+
+/// A project API key (`Authorization: Bearer nxk_…`), scoped to one project.
+#[derive(Debug, Clone)]
+pub struct ProjectKey {
+    pub key_id: Uuid,
+    pub project_id: Uuid,
+    pub name: String,
+}
+
+impl FromRequestParts<AppState> for ProjectKey {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let token = bearer(parts).ok_or(ApiError::Unauthorized)?;
+        if !(token.starts_with(API_KEY_PREFIX) && token.len() == API_KEY_PREFIX.len() + 64) {
+            return Err(ApiError::Unauthorized);
+        }
+        let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(
+            "UPDATE project_api_keys SET last_used_at = now()
+             WHERE key_hash = $1 AND revoked_at IS NULL
+             RETURNING id, project_id, name",
         )
         .bind(hash_token(token))
         .fetch_optional(&state.db)
         .await?;
-        let (id, email, role, session_id) = row.ok_or(ApiError::Unauthorized)?;
-        Ok(AuthUser {
-            id,
-            email,
-            role: Role::parse(&role),
-            session_id,
+        let (key_id, project_id, name) = row.ok_or(ApiError::Unauthorized)?;
+        Ok(ProjectKey {
+            key_id,
+            project_id,
+            name,
         })
+    }
+}
+
+/// Generate a project API key. Returns (plaintext, sha256 hash, display prefix).
+pub fn generate_api_key() -> (String, String, String) {
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    let key = format!("{API_KEY_PREFIX}{}", hex::encode(bytes));
+    let prefix = key[..API_KEY_PREFIX.len() + 8].to_string();
+    (key.clone(), hash_token(&key), prefix)
+}
+
+/// The client IP. With `NEXUS_TRUST_PROXY=true`, the right-most `X-Forwarded-For`
+/// entry (the one appended by your own reverse proxy) is used; otherwise the socket peer.
+pub struct ClientIp(pub IpAddr);
+
+impl FromRequestParts<AppState> for ClientIp {
+    type Rejection = std::convert::Infallible;
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        if state.config.trust_proxy {
+            let forwarded = parts
+                .headers
+                .get_all("x-forwarded-for")
+                .iter()
+                .filter_map(|v| v.to_str().ok())
+                .flat_map(|v| v.split(','))
+                .filter_map(|s| s.trim().parse::<IpAddr>().ok())
+                .next_back();
+            if let Some(ip) = forwarded {
+                return Ok(ClientIp(ip));
+            }
+        }
+        Ok(ClientIp(
+            parts
+                .extensions
+                .get::<ConnectInfo<SocketAddr>>()
+                .map(|c| c.0.ip())
+                .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+        ))
     }
 }
 
@@ -206,6 +298,14 @@ mod tests {
         assert_eq!(a.len(), TOKEN_PREFIX.len() + 64);
         assert_eq!(hash_token(&a), ha);
         assert_ne!(a, ha);
+    }
+
+    #[test]
+    fn api_keys_have_prefix_and_hash() {
+        let (k, h, p) = generate_api_key();
+        assert!(k.starts_with("nxk_") && k.len() == 68);
+        assert_eq!(hash_token(&k), h);
+        assert!(k.starts_with(&p) && p.len() == 12);
     }
 
     #[test]

@@ -16,18 +16,22 @@ Nexus-Engine/
 │   │   ├── auth.rs          Argon2id, token generation/hashing, AuthUser extractor, rate limiter
 │   │   ├── validate.rs      input validation + JSON extractor with structured rejections
 │   │   ├── activity.rs      audit log writer
-│   │   └── routes/          auth, projects, system (health, database, info, activity)
-│   └── tests/api.rs         integration tests against a real PostgreSQL
+│   │   ├── live.rs          NEXUS Live WebSocket hub (channels, presence, rate limits)
+│   │   ├── metrics.rs       Prometheus counters + latency histogram middleware
+│   │   └── routes/          auth (+ admin users), projects, keys, system
+│   └── tests/               api.rs + features.rs: integration tests against real PostgreSQL (+ real sockets for Live)
 ├── packages/sdk/            @nexus-engine/sdk: typed, zero-dependency client
 ├── packages/cli/            @nexus-engine/cli: the `nexus` command, built on the SDK
 ├── apps/studio/             NEXUS Studio: React + Vite dashboard, built on the SDK
-├── tests/e2e.mjs            black-box test of a running server via SDK + CLI
+├── docs/openapi.json        OpenAPI 3.1 (embedded into the binary, served at /api/v1/openapi.json)
+├── tests/e2e.mjs            black-box test of a running server via SDK + CLI (REST + Live)
+├── tests/studio.e2e.mjs     Chromium test of Studio against a running server
 └── examples/                runnable SDK and curl examples
 ```
 
 ## Request lifecycle
 
-1. **Middleware** (outermost first): tracing → security headers (`X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`) → CORS allow-list → 64 KiB body limit.
+1. **Middleware** (outermost first): request ID (generate or accept `X-Request-Id`) → tracing → propagate request ID → security headers (`Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`) → CORS allow-list → 64 KiB body limit → metrics.
 2. **Routing:** `/health` and `/api/v1/*`. Unknown API routes return a structured 404. If `NEXUS_STUDIO_DIR` is set, all other paths serve the SPA, falling back to `index.html`.
 3. **Extractors:** `AuthUser` resolves `Authorization: Bearer nxs_…` by hashing the token, looking up an unexpired session, and touching `last_used_at` in a single `UPDATE … RETURNING`. `ApiJson<T>` turns malformed bodies into `400 bad_request`.
 4. **Handlers** validate input (`Validator` collects every field error into one `422 validation_error`), run parameterised SQL through sqlx, and write an activity entry.
@@ -40,7 +44,12 @@ Nexus-Engine/
 | `users` | email (unique, case-insensitive), display name, Argon2id PHC hash, role `admin`/`member` |
 | `sessions` | `token_hash` (SHA-256 of the bearer token), expiry, last use; cascades on user delete |
 | `projects` | owned by a user; `(owner_id, slug)` unique |
+| `project_api_keys` | project-scoped keys: name, display prefix, SHA-256 hash, last use, revocation |
 | `activity` | append-only audit log (`action`, `target`, JSONB `metadata`) |
+
+## NEXUS Live
+
+`live.rs` holds an in-process `LiveHub`: a map from project ID to a `tokio::sync::broadcast` channel plus its presence members. Each WebSocket connection has one writer task fed by an mpsc queue, and one forwarding task per subscription. Authentication happens in the first frame. Access checks reuse the project ownership rules. Sessions are re-validated every 30 seconds. REST handlers and the API-key endpoint publish into the same hub. Full protocol: [live.md](live.md).
 
 Migrations live in `crates/nexus-server/migrations` and are applied automatically at startup (`sqlx::migrate!`). Applied versions are visible in Studio → Database.
 
@@ -61,7 +70,7 @@ Migrations live in `crates/nexus-server/migrations` and are applied automaticall
 
 ## Known limitations (v0.1)
 
-* The rate limiter is in-memory, so it is per-instance. It also keys on the socket IP, so behind a reverse proxy every client shares one bucket until trusted-proxy support lands.
-* `/api/v1/system/database` exposes server-wide row counts to any authenticated user.
-* Studio stores its token in `localStorage`, so an XSS bug would expose it. Studio uses no `dangerouslySetInnerHTML` and React escapes output, but a CSP header has not been added yet.
-* No email verification, password reset, or API keys yet.
+* The rate limiter and the Live hub are in-memory, so they are per-instance. Running several instances needs a shared store and backplane.
+* Studio stores its token in `localStorage`. A strict CSP (`script-src 'self'`) and React's output escaping make XSS hard, but an httpOnly cookie session would be stronger.
+* Studio's Settings page can point at another API origin only when Studio is served from somewhere other than Core, because Core's CSP is `connect-src 'self'`.
+* No email verification or password reset yet (both need an email provider).

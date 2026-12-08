@@ -18,6 +18,7 @@ TEST_DATABASE_URL=postgres://… cargo test
 npm test
 npm run build -w @nexus-engine/studio
 node tests/e2e.mjs        # with a server running
+node tests/studio.e2e.mjs # with a server running NEXUS_STUDIO_DIR=apps/studio/dist, and playwright installed
 ```
 
 CI runs all of these, so PRs must be green.
@@ -25,7 +26,7 @@ CI runs all of these, so PRs must be green.
 ## Guidelines
 
 * **No fake functionality.** If a feature isn't implemented, don't render a button for it, and don't report a status you didn't measure.
-* Every new endpoint needs input validation, a structured error path, an integration test in `crates/nexus-server/tests/`, a typed SDK method, and an entry in `docs/api.md`.
+* Every new endpoint needs input validation, a structured error path, an integration test in `crates/nexus-server/tests/`, a typed SDK method, and entries in `docs/api.md` and `docs/openapi.json`. The OpenAPI coverage test fails if a route is missing from the spec.
 * Never log or return secrets, password hashes or raw tokens.
 * Keep the SDK dependency-free.
 * Use clear commit messages, and add a line to `CHANGELOG.md` under *Unreleased*.

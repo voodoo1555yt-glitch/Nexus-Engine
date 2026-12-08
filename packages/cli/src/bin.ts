@@ -3,7 +3,7 @@ import { NexusError } from "@nexus-engine/sdk";
 import * as cmd from "./commands.js";
 import { color, parseArgs } from "./util.js";
 
-const HELP = `${color.bold("nexus")} — NEXUS developer CLI v0.1.0
+const HELP = `${color.bold("nexus")} — NEXUS developer CLI v0.2.0
 
 Usage: nexus <command> [options]
 
@@ -20,7 +20,17 @@ Commands:
   projects get <id>          Show a project
   projects update <id>       Update a project     [--name n] [--description d]
   projects delete <id>       Delete a project
-  test [--e2e]               Run Rust + TypeScript test suites
+  keys <project-id> [list]   List a project's API keys
+  keys <project-id> create <name>   Create an API key (shown once)
+  keys <project-id> revoke <key-id> Revoke an API key
+  users [list]               List users (admin)
+  users role <id> <role>     Set role admin|member (admin)
+  users delete <id> --yes    Delete a user (admin)
+  live <project-id>          Tail NEXUS Live events and presence  [--seconds n]
+  live <project-id> --publish <event> [--data <json>]   Publish an event
+  bench                      NEXUS Bench load test  [--target health|projects|me]
+                             [--requests 1000] [--concurrency 32] [--max-error-rate 0] [--json]
+  test [--e2e]               Run Rust + TypeScript (+ e2e) test suites
 
 Global options:
   --api <url>                API base URL (else NEXUS_API_URL, nexus.config.json, http://127.0.0.1:8080)
@@ -37,6 +47,10 @@ const commands: Record<string, (a: ReturnType<typeof parseArgs>) => Promise<numb
   logout: cmd.logout,
   projects: cmd.projects,
   test: cmd.test,
+  bench: cmd.bench,
+  keys: cmd.keys,
+  users: cmd.users,
+  live: cmd.live,
 };
 
 async function main(argv: string[]): Promise<number> {
@@ -46,7 +60,7 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (name === "--version" || name === "version") {
-    console.log("0.1.0");
+    console.log("0.2.0");
     return 0;
   }
   const fn = commands[name];

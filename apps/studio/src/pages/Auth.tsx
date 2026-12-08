@@ -5,7 +5,28 @@ import { Card, ErrorBox, Loading, Stat, useAsync } from "../ui";
 export function Auth() {
   const { client, guard, user, setUser } = useSession();
   const info = useAsync(() => guard(client.system.info()), []);
-  const users = useAsync(() => (user?.role === "admin" ? guard(client.auth.listUsers()) : Promise.resolve(null)), [user?.role]);
+  const users = useAsync(() => (user?.role === "admin" ? guard(client.users.list()) : Promise.resolve(null)), [user?.role]);
+
+  async function setRole(id: string, role: "admin" | "member") {
+    try {
+      await guard(client.users.setRole(id, role));
+      setError(null);
+      users.reload();
+    } catch (e) {
+      setError(e as Error);
+    }
+  }
+
+  async function removeUser(id: string, email: string) {
+    if (!confirm(`Delete ${email}? Their projects, API keys and sessions are deleted too.`)) return;
+    try {
+      await guard(client.users.delete(id));
+      setError(null);
+      users.reload();
+    } catch (e) {
+      setError(e as Error);
+    }
+  }
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
 
@@ -36,7 +57,10 @@ export function Auth() {
           <li>Tokens are 256-bit random values; only their SHA-256 hash is stored, so a database leak does not expose live sessions.</li>
           <li>Logout revokes the token server-side; changing your password revokes all other sessions.</li>
           <li>Members can only access their own projects (others' return 404); admins can access everything.</li>
-          <li>Login and registration are rate-limited per client IP; failed logins are written to the activity log.</li>
+          <li>Login and registration are rate-limited per client IP (honouring <code>X-Forwarded-For</code> only when <code>NEXUS_TRUST_PROXY</code> is set); failed logins are written to the activity log.</li>
+          <li>Project API keys (<code>nxk_…</code>) are hashed at rest, shown once, scoped to one project and revocable.</li>
+          <li>NEXUS Live connections authenticate in their first frame (tokens never appear in URLs) and are re-validated every 30s, so revoked sessions are disconnected.</li>
+          <li>Every response carries a strict Content-Security-Policy and an <code>X-Request-Id</code> for tracing.</li>
         </ul>
         <button className="btn danger" onClick={logoutAll}>Sign out all sessions</button>
       </Card>
@@ -45,10 +69,25 @@ export function Auth() {
           <ErrorBox error={users.error} />
           {users.loading && !users.data ? <Loading /> : (
             <table>
-              <thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Joined</th></tr></thead>
+              <thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Joined</th><th /></tr></thead>
               <tbody>
                 {users.data?.map((u) => (
-                  <tr key={u.id}><td>{u.email}</td><td>{u.display_name}</td><td><span className={`tag ${u.role === "admin" ? "ok" : ""}`}>{u.role}</span></td><td className="muted">{new Date(u.created_at).toLocaleDateString()}</td></tr>
+                  <tr key={u.id}>
+                    <td>{u.email}{u.id === user.id && <span className="tag subtle">you</span>}</td>
+                    <td>{u.display_name}</td>
+                    <td>
+                      {u.id === user.id ? (
+                        <span className="tag ok">{u.role}</span>
+                      ) : (
+                        <select value={u.role} aria-label={`Role of ${u.email}`} onChange={(e) => setRole(u.id, e.target.value as "admin" | "member")}>
+                          <option value="member">member</option>
+                          <option value="admin">admin</option>
+                        </select>
+                      )}
+                    </td>
+                    <td className="muted">{new Date(u.created_at).toLocaleDateString()}</td>
+                    <td className="row-actions">{u.id !== user.id && <button className="btn danger small" onClick={() => removeUser(u.id, u.email)}>Delete</button>}</td>
+                  </tr>
                 ))}
               </tbody>
             </table>

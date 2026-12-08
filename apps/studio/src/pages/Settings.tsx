@@ -71,6 +71,9 @@ export function Settings() {
               <tr><td>Auth rate limit</td><td>{info.data.auth_rate_limit_per_minute} / minute / IP</td></tr>
               <tr><td>CORS origins</td><td>{info.data.cors_origins.length ? info.data.cors_origins.map((o) => <code key={o}>{o} </code>) : <span className="muted">none (same-origin only)</span>}</td></tr>
               <tr><td>Serving Studio</td><td>{info.data.serving_studio ? "yes" : "no"}</td></tr>
+              <tr><td>Trust proxy (X-Forwarded-For)</td><td>{info.data.trust_proxy ? "yes" : "no"}</td></tr>
+              <tr><td>Prometheus metrics</td><td>{info.data.metrics_enabled ? <a href="/metrics" target="_blank" rel="noreferrer">/metrics</a> : "disabled"}</td></tr>
+              <tr><td>OpenAPI</td><td><a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">/api/v1/openapi.json</a></td></tr>
               {info.data.bind && <tr><td>Bind address</td><td><code>{info.data.bind}</code></td></tr>}
             </tbody>
           </table>

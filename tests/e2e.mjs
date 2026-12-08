@@ -69,6 +69,40 @@ await step("CLI lists the project using the same token", async () => {
   assert.equal(d.status, 0, d.stderr);
 });
 
+await step("NEXUS Live: subscribe, publish, receive project + API-key events", async () => {
+  const live = await nexus.live.connect();
+  const presence = await live.subscribe(projectId);
+  assert.equal(presence.length, 1);
+  const seen = [];
+  live.onEvent((e) => seen.push(e.event), projectId);
+  const wait = (name) => new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error(`no ${name} event`)), 5000);
+    const off = live.onEvent((e) => { if (e.event === name) { clearTimeout(t); off(); res(e); } }, projectId);
+  });
+  let p = wait("chat:message");
+  live.publish(projectId, "chat:message", { text: "hi" });
+  assert.equal((await p).data.text, "hi");
+  p = wait("project.updated");
+  await nexus.projects.update(projectId, { description: "live update" });
+  assert.equal((await p).data.description, "live update");
+  const { key } = await nexus.keys.create(projectId, "e2e server");
+  const server = new NexusClient({ baseUrl, token: key });
+  assert.equal((await server.keys.project()).id, projectId);
+  p = wait("match.started");
+  const r = await server.keys.publish("match.started", { map: "arena" });
+  assert.equal(r.delivered_to, 1);
+  assert.equal((await p).from.kind, "api_key");
+  assert.ok((await live.ping()) >= 0);
+  live.close();
+});
+
+await step("metrics and OpenAPI are served", async () => {
+  const m = await (await fetch(`${baseUrl}/metrics`)).text();
+  assert.match(m, /nexus_http_requests_total\{class="2xx"\} \d+/);
+  const spec = await (await fetch(`${baseUrl}/api/v1/openapi.json`)).json();
+  assert.equal(spec.openapi, "3.1.0");
+});
+
 await step("delete project, then logout revokes token", async () => {
   await nexus.projects.delete(projectId);
   await assert.rejects(nexus.projects.get(projectId), (e) => e.status === 404);

@@ -9,14 +9,20 @@ import { Database } from "./pages/Database";
 import { Auth } from "./pages/Auth";
 import { ActivityPage } from "./pages/Activity";
 import { Settings } from "./pages/Settings";
+import { Live } from "./pages/Live";
+import { Keys } from "./pages/Keys";
+import { Bench } from "./pages/Bench";
 
 const PAGES = [
   { id: "overview", label: "Overview", icon: "◎", el: Overview },
   { id: "api", label: "API Status", icon: "⇄", el: ApiStatus },
   { id: "projects", label: "Projects", icon: "▦", el: Projects },
+  { id: "live", label: "Live", icon: "⚡", el: Live },
+  { id: "keys", label: "API Keys", icon: "⚷", el: Keys },
   { id: "database", label: "Database", icon: "⛁", el: Database },
   { id: "auth", label: "Authentication", icon: "⚿", el: Auth },
   { id: "activity", label: "Activity", icon: "≋", el: ActivityPage },
+  { id: "bench", label: "Bench", icon: "◷", el: Bench },
   { id: "settings", label: "Settings", icon: "⚙", el: Settings },
 ] as const;
 
@@ -62,7 +68,7 @@ export function App() {
       </aside>
       <main className="content">
         <h1>{page.label}</h1>
-        <Page />
+        <Page key={page.id} />
       </main>
     </div>
   );

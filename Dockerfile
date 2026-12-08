@@ -13,6 +13,7 @@ FROM rust:1-slim-bookworm AS core
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+COPY docs docs
 RUN cargo build --release -p nexus-server
 
 # --- Runtime ---

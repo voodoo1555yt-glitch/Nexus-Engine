@@ -50,7 +50,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   return { positional, flags };
 }
 
-const VALUE_FLAGS = new Set(["api", "description", "slug", "email", "name", "limit", "q"]);
+const VALUE_FLAGS = new Set(["api", "description", "slug", "email", "name", "limit", "q", "requests", "concurrency", "target", "data", "project", "max-error-rate", "seconds"]);
 
 /** Walk up from `start` looking for a file. */
 export function findUp(name: string, start = process.cwd()): string | null {

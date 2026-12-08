@@ -49,8 +49,9 @@ pub async fn health(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
     )
 }
 
-/// Database details for NEXUS Studio. Requires authentication.
-pub async fn database(State(state): State<AppState>, _user: AuthUser) -> ApiResult<Json<Value>> {
+/// Database details for NEXUS Studio. Requires authentication. Server-wide row
+/// counts are admin-only; members get counts scoped to their own data.
+pub async fn database(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
     let start = Instant::now();
     let version: String = sqlx::query_scalar("SHOW server_version")
         .fetch_one(&state.db)
@@ -62,12 +63,30 @@ pub async fn database(State(state): State<AppState>, _user: AuthUser) -> ApiResu
     let db_name: String = sqlx::query_scalar("SELECT current_database()")
         .fetch_one(&state.db)
         .await?;
-    let (users, projects, sessions, activity): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM projects),
-                (SELECT count(*) FROM sessions WHERE expires_at > now()), (SELECT count(*) FROM activity)",
-    )
-    .fetch_one(&state.db)
-    .await?;
+    let tables = if user.is_admin() {
+        let (users, projects, sessions, activity, keys): (i64, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM projects),
+                    (SELECT count(*) FROM sessions WHERE expires_at > now()), (SELECT count(*) FROM activity),
+                    (SELECT count(*) FROM project_api_keys WHERE revoked_at IS NULL)",
+        )
+        .fetch_one(&state.db)
+        .await?;
+        json!({ "scope": "server", "users": users, "projects": projects, "active_sessions": sessions,
+                "activity": activity, "api_keys": keys })
+    } else {
+        let (projects, sessions, activity, keys): (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM projects WHERE owner_id = $1),
+                    (SELECT count(*) FROM sessions WHERE user_id = $1 AND expires_at > now()),
+                    (SELECT count(*) FROM activity WHERE user_id = $1),
+                    (SELECT count(*) FROM project_api_keys k JOIN projects p ON p.id = k.project_id
+                      WHERE p.owner_id = $1 AND k.revoked_at IS NULL)",
+        )
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await?;
+        json!({ "scope": "user", "users": null, "projects": projects, "active_sessions": sessions,
+                "activity": activity, "api_keys": keys })
+    };
     let migrations: Vec<(i64, String, DateTime<Utc>, bool)> = sqlx::query_as(
         "SELECT version, description, installed_on, success FROM _sqlx_migrations ORDER BY version",
     )
@@ -80,7 +99,7 @@ pub async fn database(State(state): State<AppState>, _user: AuthUser) -> ApiResu
         "latency_ms": (latency_ms * 100.0).round() / 100.0,
         "size_bytes": size,
         "pool": { "size": state.db.size(), "idle": state.db.num_idle(), "max": state.config.db_max_connections },
-        "tables": { "users": users, "projects": projects, "active_sessions": sessions, "activity": activity },
+        "tables": tables,
         "migrations": migrations.into_iter().map(|(v, d, at, ok)| json!({
             "version": v, "description": d, "installed_on": at, "success": ok
         })).collect::<Vec<_>>(),
@@ -97,6 +116,8 @@ pub async fn info(State(state): State<AppState>, user: AuthUser) -> Json<Value> 
         "auth_rate_limit_per_minute": c.auth_rate_limit,
         "cors_origins": c.cors_origins,
         "serving_studio": c.studio_dir.is_some(),
+        "trust_proxy": c.trust_proxy,
+        "metrics_enabled": c.metrics_enabled,
         "bind": if user.is_admin() { Some(c.bind.to_string()) } else { None },
     }))
 }
@@ -144,3 +165,17 @@ pub async fn activity(
     .await?;
     Ok(Json(json!({ "data": rows })))
 }
+
+/// Live connection/channel counts for this instance.
+pub async fn live_stats(State(state): State<AppState>, _user: AuthUser) -> Json<Value> {
+    Json(
+        json!({ "connections": state.live.connection_count(), "channels": state.live.channel_count() }),
+    )
+}
+
+/// The OpenAPI 3.1 description of this API (kept in docs/openapi.json).
+pub async fn openapi() -> impl axum::response::IntoResponse {
+    ([(http::header::CONTENT_TYPE, "application/json")], OPENAPI)
+}
+
+pub const OPENAPI: &str = include_str!("../../../../docs/openapi.json");

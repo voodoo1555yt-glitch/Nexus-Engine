@@ -5,7 +5,7 @@ use std::{
 
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
-use crate::{auth::RateLimiter, config::Config};
+use crate::{auth::RateLimiter, config::Config, live::LiveHub, metrics::Metrics};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -13,6 +13,8 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub started_at: Instant,
     pub auth_limiter: Arc<RateLimiter>,
+    pub live: Arc<LiveHub>,
+    pub metrics: Arc<Metrics>,
 }
 
 impl AppState {
@@ -23,6 +25,8 @@ impl AppState {
             config: Arc::new(config),
             started_at: Instant::now(),
             auth_limiter: Arc::new(limiter),
+            live: Arc::new(LiveHub::default()),
+            metrics: Arc::new(Metrics::default()),
         }
     }
 }

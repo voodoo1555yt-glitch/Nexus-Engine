@@ -42,10 +42,10 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
-      - run: npm run build -w @nexus-engine/studio
+      - run: npm run build
 
   e2e:
-    name: End-to-end (live server)
+    name: End-to-end (API, Live, CLI, Studio browser, Bench)
     runs-on: ubuntu-latest
     needs: [rust, typescript]
     services:
@@ -64,14 +64,28 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
-      - run: npm ci && npm run build -w @nexus-engine/sdk && npm run build -w @nexus-engine/cli
+      - run: npm ci && npm run build
       - run: cargo build -p nexus-server
+      - name: Install Playwright + Chromium
+        run: npm i -g playwright@1.63.0 && npx -y playwright@1.63.0 install --with-deps chromium
       - name: Start server
         env:
           DATABASE_URL: postgres://nexus:ci_only_password@localhost:5432/nexus_dev
+          NEXUS_STUDIO_DIR: apps/studio/dist
         run: |
           ./target/debug/nexus-server > server.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/health && break; sleep 1; done
       - run: node tests/e2e.mjs
+      - name: Studio browser test
+        run: NODE_PATH="$(npm root -g)" node tests/studio.e2e.mjs
+      - name: Bench smoke test (fails on any error)
+        run: node packages/cli/dist/bin.js bench --requests 2000 --concurrency 32 --max-error-rate 0
       - if: failure()
         run: cat server.log
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t nexus:ci .
