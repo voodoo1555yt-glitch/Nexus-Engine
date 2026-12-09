@@ -3,6 +3,8 @@
   "version": "0.2.0",
   "description": "NEXUS CLI: init, dev, doctor, projects, test",
   "license": "MIT",
+  "author": "voodoo1555yt-glitch (https://github.com/voodoo1555yt-glitch)",
+  "contributors": ["voodoo1555yt-glitch (https://github.com/voodoo1555yt-glitch)"],
   "type": "module",
   "bin": { "nexus": "dist/bin.js" },
   "files": ["dist"],

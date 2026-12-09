@@ -3,6 +3,8 @@
   "private": true,
   "version": "0.2.0",
   "license": "MIT",
+  "author": "voodoo1555yt-glitch (https://github.com/voodoo1555yt-glitch)",
+  "contributors": ["voodoo1555yt-glitch (https://github.com/voodoo1555yt-glitch)"],
   "workspaces": ["packages/sdk", "packages/cli", "apps/studio"],
   "scripts": {
     "build": "npm run build -w @nexus-engine/sdk && npm run build -w @nexus-engine/cli && npm run build -w @nexus-engine/studio",

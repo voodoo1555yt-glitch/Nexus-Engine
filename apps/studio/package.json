@@ -4,6 +4,8 @@
   "private": true,
   "description": "NEXUS Studio: web management dashboard",
   "license": "MIT",
+  "author": "voodoo1555yt-glitch (https://github.com/voodoo1555yt-glitch)",
+  "contributors": ["voodoo1555yt-glitch (https://github.com/voodoo1555yt-glitch)"],
   "type": "module",
   "scripts": {
     "dev": "vite",

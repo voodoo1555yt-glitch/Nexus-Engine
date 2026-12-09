@@ -206,6 +206,10 @@ Done in v0.2: project API keys, NEXUS Live, NEXUS Bench, admin user management, 
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
+## Maintainer
+
+Created and maintained by [voodoo1555yt-glitch](https://github.com/voodoo1555yt-glitch). See [CONTRIBUTORS.md](CONTRIBUTORS.md).
+
 ## License
 
 [MIT](LICENSE)

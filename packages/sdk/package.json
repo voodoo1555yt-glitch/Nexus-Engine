@@ -3,6 +3,8 @@
   "version": "0.2.0",
   "description": "NEXUS SDK: typed TypeScript client for the NEXUS Core API",
   "license": "MIT",
+  "author": "voodoo1555yt-glitch (https://github.com/voodoo1555yt-glitch)",
+  "contributors": ["voodoo1555yt-glitch (https://github.com/voodoo1555yt-glitch)"],
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
